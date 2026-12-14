@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MiClipper: long video in, short clips out</title>
+<meta name="description" content="Free, open source clip maker that runs on your own computer. Use a free AI key or your Claude or ChatGPT plan.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23C6F24E'/><path d='M11 9l13 7-13 7z' fill='%230b0b0c'/></svg>">
+<style>
+:root{--bg:#0b0b0c;--panel:#141416;--line:#2a2a2e;--ink:#f4f1ea;--muted:#9a978f;--accent:#C6F24E}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif}
+.wrap{max-width:920px;margin:0 auto;padding:0 24px}
+header{padding:24px 0;font:700 26px Bahnschrift,'Arial Narrow',sans-serif}
+header b,h1 span,a{color:var(--accent)}
+h1{font:700 clamp(48px,10vw,104px)/.95 Bahnschrift,'Arial Narrow',sans-serif;text-transform:uppercase;margin:40px 0 20px}
+h2{font:700 30px Bahnschrift,'Arial Narrow',sans-serif;text-transform:uppercase;margin:64px 0 12px}
+p{max-width:60ch;color:var(--muted)}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0}
+.btn{display:inline-block;padding:13px 22px;border-radius:12px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600}
+.btn.main{background:var(--accent);border-color:var(--accent);color:#0b0b0c}
+img{width:100%;border:1px solid var(--line);border-radius:16px;margin-top:24px}
+ul{padding-left:20px;color:var(--muted)}
+li{margin:8px 0}
+li b{color:var(--ink)}
+footer{border-top:1px solid var(--line);margin-top:72px;padding:24px 0 48px;font-size:14px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>Mi<b>CLIPPER</b></header>
+  <h1>Long video in.<br><span>Short clips</span> out.</h1>
+  <p>MiClipper runs on your own computer. Give it a YouTube, Google Drive or Dropbox link, or a file. It finds the moments worth posting, frames the person speaking and captions every word.</p>
+  <div class="btns">
+    <a class="btn main" href="https://github.com/Monnygraphics/miclipper/archive/refs/heads/main.zip">Download for Windows</a>
+    <a class="btn" href="https://github.com/Monnygraphics/miclipper#install-on-windows">How to install</a>
+    <a class="btn" href="https://github.com/Monnygraphics/miclipper">Source code</a>
+  </div>
+  <img src="app.png" alt="The MiClipper window, with a box for a video link and settings for length, size and captions">
+
+  <h2>Bring your own AI</h2>
+  <ul>
+    <li><b>Free keys:</b> <a href="https://openrouter.ai/settings/keys">OpenRouter</a>, <a href="https://build.nvidia.com/settings/api-keys">NVIDIA</a> or <a href="https://console.groq.com/keys">Groq</a>. Each has its own limits.</li>
+    <li><b>Your paid plan:</b> Claude through Claude Code, or ChatGPT through Codex CLI (not yet tested).</li>
+    <li><b>Anthropic API key:</b> paid per use.</li>
+  </ul>
+
+  <h2>What stays private</h2>
+  <p>There is no account and no MiClipper server. Videos, clips and keys stay on your computer. The transcript goes to the AI service you choose, and with a Groq key the audio goes to Groq to be transcribed.</p>
+
+  <footer>Free and open source under the MIT licence. Only download videos you own or have permission to use.</footer>
+</div>
+</body>
+</html>

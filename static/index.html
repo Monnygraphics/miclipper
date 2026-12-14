@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiClipper</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23C6F24E'/><path d='M11 9l13 7-13 7z' fill='%230b0b0c'/></svg>">
+<style>
+:root{
+  --bg:#0b0b0c; --panel:#141416; --panel-2:#1b1b1e; --line:#2a2a2e;
+  --ink:#f4f1ea; --muted:#9a978f; --accent:#C6F24E; --accent-ink:#1a1206;
+  --bad:#ff6b5b; --good:#7bd88f; --radius:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header.top{display:flex;align-items:center;justify-content:space-between;padding:22px 0;gap:12px;flex-wrap:wrap}
+.brand{font-family:Bahnschrift,'Arial Narrow',sans-serif;font-size:26px;letter-spacing:.5px;text-decoration:none}
+.brand b{color:var(--accent);font-weight:700}
+.status-pills{display:flex;gap:8px;flex-wrap:wrap}
+.pill{font-size:12px;padding:4px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted)}
+.pill.on{color:var(--good);border-color:#2f4a35}
+.pill.off{color:var(--bad);border-color:#4a2f2b}
+
+.hero{padding:48px 0 22px}
+.hero h1{font-family:Bahnschrift,'Arial Narrow',sans-serif;font-weight:700;font-size:clamp(48px,9vw,112px);line-height:.92;margin:0;text-transform:uppercase;letter-spacing:-.5px}
+.hero h1 span{color:var(--accent)}
+.hero p{color:var(--muted);max-width:600px;font-size:17px;margin:18px 0 0}
+
+.composer{margin:30px 0 10px;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px}
+.src-row{display:flex;gap:10px;flex-wrap:wrap}
+.field{flex:1 1 320px;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:16px;outline:none}
+.field:focus{border-color:var(--accent)}
+.btn{border-radius:12px;padding:14px 22px;font-weight:700;cursor:pointer;background:var(--panel-2);border:1px solid var(--line);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:hover{border-color:#555}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.sm{padding:7px 11px;font-size:13px;border-radius:9px}
+.drop{display:block;margin-top:10px;border:1.5px dashed var(--line);border-radius:12px;padding:14px;text-align:center;color:var(--muted);cursor:pointer;transition:.15s}
+.drop.over,.drop:hover{border-color:var(--accent);color:var(--ink)}
+.drop strong{color:var(--ink)}
+.focus{margin-top:10px;width:100%;font-size:14px;padding:11px 14px}
+.opts{display:flex;gap:16px 22px;flex-wrap:wrap;margin-top:16px;align-items:flex-end}
+.opt label.cap{display:block;font-size:11px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.7px}
+.opt select,.opt input[type=number]{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;flex-wrap:wrap}
+.seg button{background:none;border:0;padding:6px 11px;border-radius:7px;cursor:pointer;color:var(--muted);font-size:13px}
+.seg button.on{background:var(--panel-2);color:var(--ink);box-shadow:inset 0 0 0 1px #3a3a3f}
+.toggle{display:flex;align-items:center;gap:8px;cursor:pointer;padding:8px 0;font-size:14px}
+.toggle input{accent-color:var(--accent);width:16px;height:16px}
+.hint{font-size:12px;color:var(--muted);margin-top:6px}
+.err{color:var(--bad);margin-top:10px;min-height:1em;font-size:14px}
+
+h2.section{font-family:Bahnschrift,'Arial Narrow',sans-serif;font-weight:700;font-size:28px;text-transform:uppercase;letter-spacing:.3px;margin:40px 0 14px}
+.jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;padding-bottom:60px}
+.job-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column}
+.job-card>a{text-decoration:none;display:flex;flex-direction:column;flex:1}
+.job-actions{display:flex;gap:8px;padding:0 14px 12px}
+.btn.danger:hover,.btn.danger.armed{border-color:var(--bad);color:var(--bad)}
+.progress{height:8px;border-radius:99px;background:var(--panel-2);overflow:hidden;margin:10px 0}
+.progress i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .3s}
+.progress.busy i{width:35%!important;animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{from{transform:translateX(-110%)}to{transform:translateX(300%)}}
+.job-meta .progress{height:5px;margin:8px 0 0}
+.upload{background:var(--panel);border:1px solid var(--accent);border-radius:16px;padding:14px 16px;margin:0 0 6px;position:sticky;top:8px;z-index:20}
+.upload[hidden]{display:none}
+.upload .row{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.upload .name{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.upload .detail{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.job-bar{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.job-card:hover{border-color:#444}
+.job-thumb{aspect-ratio:16/10;background:var(--panel-2) center/cover no-repeat;display:grid;place-items:center;color:var(--muted);font-size:13px}
+.job-meta{padding:12px 14px}
+.job-meta .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.job-meta .s{font-size:13px;color:var(--muted)}
+.empty{color:var(--muted);padding:20px 0}
+
+.job-head{padding:26px 0 6px}
+.back{color:var(--muted);text-decoration:none;font-size:14px}
+.back:hover{color:var(--ink)}
+.job-head h1{font-family:Bahnschrift,'Arial Narrow',sans-serif;font-weight:700;font-size:clamp(30px,5vw,54px);line-height:1;margin:12px 0 6px;text-transform:uppercase;word-break:break-word}
+.job-head .sub{color:var(--muted);font-size:14px}
+.steps{display:flex;gap:6px;margin:20px 0 8px;flex-wrap:wrap}
+.step{flex:1 1 120px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--muted)}
+.step.active{border-color:var(--accent);color:var(--ink)}
+.step.active::before,.dot::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:8px;animation:pulse 1s infinite alternate}
+.step.done{color:var(--good)}
+.step.done::before{content:"✓ "}
+@keyframes pulse{to{opacity:.25}}
+.msg{color:var(--muted);font-size:14px;margin-bottom:6px}
+.msg.bad{color:var(--bad)}
+
+.clips{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;padding:18px 0 70px}
+.clip{background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+.clip .media{position:relative;background:#000}
+.clip video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+.clip .placeholder{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:14px;text-align:center;padding:20px}
+.badge{position:absolute;top:10px;z-index:2;border-radius:9px;padding:4px 9px;font-weight:700;font-size:12px}
+.score{left:10px;background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
+.score em{font-style:normal;color:var(--accent);font-size:18px;font-family:Bahnschrift,'Arial Narrow',sans-serif;font-weight:700;margin-right:3px}
+.rank{right:10px;background:var(--accent);color:var(--accent-ink)}
+.merged{left:10px;top:46px;background:rgba(198,242,78,.16);color:var(--accent);border:1px solid rgba(198,242,78,.45)}
+.clip .body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px;flex:1}
+.clip h3{margin:0;font-size:17px;line-height:1.25}
+.clip .hook{opacity:.88;font-size:14px;border-left:3px solid var(--accent);padding-left:10px}
+.clip .why{color:var(--muted);font-size:13px}
+.meta{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;display:flex;gap:6px;flex-wrap:wrap}
+.meta span{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:2px 7px}
+.bars{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
+.bar{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.bar div{height:5px;border-radius:3px;background:var(--panel-2);margin-top:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.bar b{float:right;color:var(--ink);font-weight:600;letter-spacing:0}
+.post{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px}
+.post .tags{color:var(--accent);margin-top:4px}
+.post .row{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+details.edit{border-top:1px solid var(--line);padding-top:10px}
+details.edit summary{cursor:pointer;font-weight:600;font-size:14px;list-style:none}
+details.edit summary::before{content:"▸ ";color:var(--accent)}
+details.edit[open] summary::before{content:"▾ "}
+.parts{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.part{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.part input{width:76px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.part .x{background:none;border:0;color:var(--muted);cursor:pointer;font-size:16px;padding:0 4px}
+.part .x:hover{color:var(--bad)}
+.erow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;font-size:13px}
+.erow select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px}
+.erow input[type=range]{accent-color:var(--accent);flex:1;min-width:120px}
+.downloads{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.downloads .btn{padding:9px 10px;font-size:13px}
+dialog{max-height:92vh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:20px;padding:22px;width:min(460px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+dialog h2{font-family:Bahnschrift,'Arial Narrow',sans-serif;font-weight:700;text-transform:uppercase;margin:0 0 8px}
+dialog label{display:block;font-size:12px;color:var(--muted);margin:14px 0 6px}
+dialog .field,dialog select{width:100%}
+dialog select{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+dialog h3{font-size:14px;margin:20px 0 4px}
+dialog a{color:var(--accent)}
+dialog ul{margin:8px 0;padding-left:18px;font-size:13px}
+dialog summary{cursor:pointer;margin-top:12px;font-size:13px}
+dialog label a{float:right}
+.k-row{display:flex;justify-content:flex-end;gap:10px}
+@media (max-width:560px){
+  .wrap{padding:0 16px}
+  .hero{padding-top:28px}
+  .clips{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#/">Mi<b>CLIPPER</b></a>
+    <div class="status-pills" id="health"></div>
+    <button class="btn sm" id="k-open" type="button">Keys and plans</button>
+  </header>
+  <dialog id="keys" aria-labelledby="k-title">
+    <form id="k-form">
+      <h2 id="k-title">Keys and plans</h2>
+      <div class="hint">You need one of these to pick clips. OpenRouter, NVIDIA and Groq give free keys.</div>
+      <label for="k-picker">Pick clips with</label>
+      <select id="k-picker"></select>
+      <div id="k-providers"></div>
+      <h3>Have a paid Claude or ChatGPT plan?</h3>
+      <div class="hint">Install the official command line tool and sign in there. MiClipper never sees your password.</div>
+      <ul id="k-plans"></ul>
+      <details>
+        <summary>Advanced</summary>
+        <label for="k-workspace">Anthropic workspace ID (only if your key is not tied to a workspace)</label>
+        <input class="field" id="k-workspace" autocomplete="off" spellcheck="false" placeholder="wrkspc_...">
+        <div id="k-models"></div>
+      </details>
+      <div class="hint">Keys are stored on this PC in data/keys.json. Video stays on this PC. The transcript goes to the service you pick, and with a Groq key the audio goes to Groq to be transcribed.</div>
+      <div class="err" id="k-err" role="alert"></div>
+      <div class="k-row"><button class="btn" id="k-close" type="button">Close</button><button class="btn primary">Save</button></div>
+    </form>
+  </dialog>
+  <div class="upload" id="upload" hidden>
+    <div class="row"><div class="name" id="u-name"></div><button class="btn sm danger" id="u-cancel" type="button">Cancel upload</button></div>
+    <div class="progress" id="u-bar" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <div class="detail" id="u-detail" aria-live="polite"></div>
+  </div>
+  <main id="view"></main>
+</div>
+
+<template id="home-tpl">
+  <section class="hero">
+    <h1>Long video in.<br><span>Short clips</span> out.</h1>
+    <p>Paste a YouTube, Google Drive or Dropbox link, or drop a recording. MiClipper finds the moments worth posting, joins the parts that belong together, frames the person speaking and captions every word.</p>
+  </section>
+  <form class="composer" id="composer">
+    <div class="src-row">
+      <input class="field" type="url" id="url" placeholder="YouTube, Google Drive or Dropbox link" autocomplete="off">
+      <button class="btn primary" id="go" type="submit">Get clips</button>
+    </div>
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="video/*" hidden>
+      <span id="drop-label">or <strong>drop a local video</strong> here, or click to browse</span>
+    </label>
+    <input class="field focus" id="focus" maxlength="300" placeholder="Optional: what should the clips be about? e.g. “money mistakes”, “funny moments”, “the part about hiring”">
+    <div class="opts">
+      <div class="opt"><label class="cap">Clips</label>
+        <select id="max_clips"><option>3</option><option>5</option><option selected>6</option><option>8</option><option>10</option><option>12</option></select></div>
+      <div class="opt"><label class="cap">Length (seconds)</label>
+        <input type="number" id="min_len" value="60" min="15" max="290" style="width:72px"> –
+        <input type="number" id="max_len" value="150" min="20" max="300" style="width:72px"></div>
+      <div class="opt"><label class="cap">Size</label>
+        <div class="seg" data-name="aspect">
+          <button type="button" data-v="9:16" class="on">9:16</button>
+          <button type="button" data-v="4:5">4:5</button>
+          <button type="button" data-v="1:1">1:1</button>
+        </div></div>
+      <div class="opt"><label class="cap">Framing</label>
+        <div class="seg" data-name="layout">
+          <button type="button" data-v="smart" class="on" title="Crop onto whoever is speaking, full frame, no blur">Follow speaker</button>
+          <button type="button" data-v="center" title="Fixed centre crop">Centre</button>
+          <button type="button" data-v="fit" title="Whole frame with a blurred background">Blur fit</button>
+          <button type="button" data-v="original" title="Keep the original shape">Original</button>
+        </div></div>
+      <div class="opt" id="two-opt"><label class="cap">Two people on screen</label>
+        <div class="seg" data-name="two_people">
+          <button type="button" data-v="switch" class="on" title="Cut to whoever is talking">Cut to speaker</button>
+          <button type="button" data-v="split" title="Stack both people, top and bottom">Split screen</button>
+        </div></div>
+      <div class="opt"><label class="cap">Captions</label>
+        <select id="caption_style">
+          <option value="pop" selected>Pop (word highlight)</option>
+          <option value="boxed">Boxed</option>
+          <option value="punch">Punch (one word)</option>
+          <option value="clean">Clean subtitles</option>
+          <option value="none">No captions</option>
+        </select></div>
+      <label class="toggle"><input type="checkbox" id="hook_overlay"> Hook title on screen</label>
+      <label class="toggle"><input type="checkbox" id="enhance_audio" checked> Enhance audio</label>
+    </div>
+    <div class="hint">Every clip also comes as a clean version with no captions, plus an .srt and word timings, so you can animate your own captions.</div>
+    <div class="err" id="err"></div>
+  </form>
+  <h2 class="section">Your projects</h2>
+  <div class="jobs" id="jobs"><div class="empty">Loading…</div></div>
+</template>
+
+<template id="job-tpl">
+  <section class="job-head">
+    <a class="back" href="#/">← All projects</a>
+    <h1 id="j-title">…</h1>
+    <div class="sub" id="j-sub"></div>
+    <div class="steps" id="steps"></div>
+    <div class="msg" id="j-msg"></div>
+    <div class="progress" id="j-bar" role="progressbar" aria-label="Job progress" hidden><i></i></div>
+    <div class="job-bar" id="j-actions"></div>
+  </section>
+  <div class="clips" id="clips"></div>
+</template>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const view = $('#view');
+let poll = null;
+const STAGES = [['download', 'Get video'], ['transcribe', 'Transcribe'], ['select', 'Pick moments'], ['render', 'Frame & render']];
+const CLIP_STAGE = { framing: 'Finding the speaker…', cutting: 'Cutting and joining…', captions: 'Captioning…' };
+const STYLE_NAMES = { pop: 'Pop', boxed: 'Boxed', punch: 'Punch', clean: 'Clean' };
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = t => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = (t % 60).toFixed(1).padStart(4, '0'); return `${m}:${s}`; };
+const parseT = v => { v = String(v).trim(); if (v.includes(':')) { const [m, s] = v.split(':'); return (+m) * 60 + (+s); } return +v; };
+const segsOf = c => c.segments || [{ start: c.start, end: c.end }];
+const lenOf = c => segsOf(c).reduce((a, s) => a + s.end - s.start, 0);
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof body.detail === 'string' ? body.detail : `Request failed (${r.status})`);
+  return body;
+}
+
+const isBusy = job => job.status === 'queued' || job.status === 'running' || (job.clips || []).some(c => c.status === 'queued' || c.status === 'rendering');
+
+// A button that needs a second click within 4 seconds, for actions that stop or remove work.
+function confirmButton(label, armedLabel, action) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn sm danger'; b.textContent = label;
+  let timer;
+  const disarm = () => { clearTimeout(timer); b.classList.remove('armed'); b.textContent = label; };
+  b.onclick = async () => {
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = armedLabel; timer = setTimeout(disarm, 4000); return; }
+    clearTimeout(timer); b.disabled = true;
+    try { await action(); } catch (e) { alert(e.message); b.disabled = false; disarm(); }
+  };
+  return b;
+}
+const jobApi = (id, path = '', method = 'POST') => api(`/api/jobs/${encodeURIComponent(id)}${path}`, { method });
+
+let uploading = null;  // set while a video is being uploaded
+const mb = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${(n / 1e6).toFixed(0)} MB`;
+const clock = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
+
+function syncGoButton() {
+  const go = $('#go'); if (!go) return;
+  go.disabled = !!uploading;
+  go.textContent = uploading ? 'Uploading…' : 'Get clips';
+}
+
+function setBar(el, fraction) {  // null = working, but no percentage to show
+  el.classList.toggle('busy', fraction == null);
+  el.querySelector('i').style.width = fraction == null ? '' : `${Math.round(fraction * 100)}%`;
+  fraction == null ? el.removeAttribute('aria-valuenow') : el.setAttribute('aria-valuenow', Math.round(fraction * 100));
+}
+
+const PIECE = 16 * 1024 * 1024;
+
+function upload(formData, file) {
+  const bar = $('#u-bar'), detail = $('#u-detail'), started = Date.now();
+  let xhr = null, uploadId = null, cancelled = false;
+  const stop = () => { cancelled = true; xhr?.abort(); };
+  const finish = () => { uploading = null; $('#upload').hidden = true; syncGoButton(); };
+
+  const progress = sent => {
+    const done = file.size ? sent / file.size : 0, speed = sent / Math.max(0.5, (Date.now() - started) / 1000);
+    setBar(bar, done);
+    detail.textContent = `${Math.floor(done * 100)}% · ${mb(sent)} of ${mb(file.size)} · ${mb(speed)}/s · about ${clock((file.size - sent) / Math.max(1, speed))} left`;
+  };
+  const sendPiece = offset => new Promise((resolve, reject) => {
+    xhr = new XMLHttpRequest();  // fetch() cannot report upload progress
+    xhr.upload.onprogress = e => progress(offset + e.loaded);
+    xhr.onload = () => xhr.status < 300 ? resolve() : reject(Object.assign(new Error(`Upload failed (${xhr.status})`), { status: xhr.status }));
+    xhr.onerror = () => reject(new Error('The connection dropped during the upload.'));
+    xhr.onabort = () => reject(new Error('Upload cancelled.'));
+    xhr.open('PUT', `/api/uploads/${uploadId}?offset=${offset}`);
+    xhr.send(file.slice(offset, offset + PIECE));
+  });
+
+  const run = async () => {
+    uploadId = (await api('/api/uploads', { method: 'POST' })).id;
+    for (let offset = 0; offset < file.size; offset += PIECE) {
+      for (let attempt = 1; ; attempt++) {
+        if (cancelled) throw new Error('Upload cancelled.');
+        try { await sendPiece(offset); break; }
+        catch (e) {
+          if (cancelled || attempt >= 5 || (e.status >= 400 && e.status < 500)) throw e;
+          detail.textContent = `Connection problem. Trying again (${attempt} of 4)…`;
+          await new Promise(r => setTimeout(r, attempt * 2000));
+        }
+      }
+    }
+    if (cancelled) throw new Error('Upload cancelled.');
+    setBar(bar, null); $('#u-cancel').hidden = true; detail.textContent = 'Upload complete. Saving the file…';
+    formData.delete('file');
+    formData.append('upload_id', uploadId);
+    formData.append('filename', file.name);
+    return api('/api/jobs', { method: 'POST', body: formData });
+  };
+
+  $('#u-name').textContent = file.name;
+  $('#u-cancel').hidden = false;
+  $('#u-cancel').onclick = stop;
+  detail.textContent = `Starting upload of ${mb(file.size)}…`;
+  setBar(bar, 0);
+  $('#upload').hidden = false;
+  uploading = true;
+  syncGoButton();
+  return run()
+    .catch(async e => {
+      if (uploadId) await fetch(`/api/uploads/${uploadId}`, { method: 'DELETE' }).catch(() => {});
+      throw cancelled ? new Error('Upload cancelled.') : e;
+    })
+    .finally(finish);
+}
+window.addEventListener('beforeunload', e => { if (uploading) { e.preventDefault(); e.returnValue = ''; } });
+
+let asked = false;
+async function health() {
+  try {
+    const h = await api('/api/health');
+    if (!h.selector && !asked) { asked = true; $('#k-open').click(); }
+    const pills = [
+      [h.selector, h.selector_label || 'Add a key to start'],
+      [h.groq, h.groq ? 'Groq transcription' : 'Local transcription'],
+      [h.ytdlp, 'Video links'], [h.ffmpeg, 'ffmpeg'],
+    ];
+    $('#health').innerHTML = pills.map(([ok, l]) => `<span class="pill ${ok ? 'on' : 'off'}">${esc(l)}</span>`).join('');
+  } catch { /* server not up yet */ }
+}
+
+function route() {
+  clearInterval(poll);
+  const m = location.hash.match(/^#\/job\/(.+)$/);
+  m ? showJob(decodeURIComponent(m[1])) : showHome();
+}
+
+// ---------------------------------------------------------------- home
+function showHome() {
+  view.replaceChildren($('#home-tpl').content.cloneNode(true));
+  let file = null;
+  const choice = {};
+  document.querySelectorAll('.seg[data-name]').forEach(seg => {
+    choice[seg.dataset.name] = seg.querySelector('.on').dataset.v;
+    seg.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      choice[seg.dataset.name] = b.dataset.v;
+      [...seg.children].forEach(x => x.classList.toggle('on', x === b));
+      $('#two-opt').style.display = choice.layout === 'smart' ? '' : 'none';
+    };
+  });
+  const drop = $('#drop'), fileInput = $('#file');
+  const setFile = f => { file = f; $('#drop-label').innerHTML = f ? `<strong>${esc(f.name)}</strong> · ${(f.size / 1e6).toFixed(0)} MB · click to change` : 'or <strong>drop a local video</strong> here, or click to browse'; if (f) $('#url').value = ''; };
+  fileInput.onchange = () => setFile(fileInput.files[0]);
+  ['dragenter', 'dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', ev => ev.dataTransfer.files[0] && setFile(ev.dataTransfer.files[0]));
+  $('#url').oninput = () => { if ($('#url').value) setFile(null); };
+
+  $('#composer').onsubmit = async e => {
+    e.preventDefault();
+    $('#err').textContent = '';
+    const url = $('#url').value.trim();
+    if (!url && !file) { $('#err').textContent = 'Paste a video link or choose a video file.'; return; }
+    if (+$('#min_len').value >= +$('#max_len').value) { $('#err').textContent = 'The shortest length must be below the longest.'; return; }
+    const style = $('#caption_style').value;
+    const fd = new FormData();
+    fd.append('url', url);
+    for (const k of ['max_clips', 'min_len', 'max_len', 'focus']) fd.append(k, $('#' + k).value);
+    for (const [k, v] of Object.entries(choice)) fd.append(k, v);
+    fd.append('captions', style !== 'none');
+    fd.append('caption_style', style === 'none' ? 'pop' : style);
+    fd.append('hook_overlay', $('#hook_overlay').checked);
+    fd.append('enhance_audio', $('#enhance_audio').checked);
+    if (uploading) return;
+    const go = $('#go'); go.disabled = true; go.textContent = file ? 'Uploading…' : 'Starting…';
+    try {
+      const { id } = file ? await upload(fd, file) : await api('/api/jobs', { method: 'POST', body: fd });
+      location.hash = `#/job/${id}`;
+    } catch (err) {
+      if ($('#err')) $('#err').textContent = err.message; else alert(err.message);
+      syncGoButton();
+    }
+  };
+  syncGoButton();
+  loadJobs();
+  poll = setInterval(loadJobs, 3000);
+}
+
+let listKey = '';
+async function loadJobs() {
+  const jobs = await api('/api/jobs').catch(() => null);
+  const box = $('#jobs'); if (!box || !jobs) return;
+  const key = JSON.stringify(jobs);
+  if (key === listKey && box.querySelector('.job-card')) return;  // keeps an armed button from resetting
+  listKey = key;
+  if (!jobs.length) { box.innerHTML = '<div class="empty">No projects yet. Your first one will show up here.</div>'; return; }
+  box.replaceChildren(...jobs.map(j => {
+    const status = j.busy ? (j.message || 'Working…') : j.status === 'done' ? `${j.clip_count} clips` : j.status === 'cancelled' ? 'Cancelled' : 'Failed';
+    const thumb = j.thumb ? `style="background-image:url('/files/${encodeURIComponent(j.id)}/${j.thumb}')"` : '';
+    const card = document.createElement('div');
+    card.className = 'job-card';
+    card.innerHTML = `<a href="#/job/${encodeURIComponent(j.id)}"><div class="job-thumb" ${thumb}>${j.thumb ? '' : esc(j.busy ? 'Working…' : status)}</div>
+      <div class="job-meta"><div class="t">${esc(j.title)}</div><div class="s">${esc(status)}</div><div class="s">${new Date(j.created_at * 1000).toLocaleString()}</div>
+      ${j.busy ? '<div class="progress"><i></i></div>' : ''}</div></a><div class="job-actions"></div>`;
+    if (j.busy) setBar(card.querySelector('.progress'), j.progress);
+    const refresh = async () => { listKey = ''; await loadJobs(); };
+    card.querySelector('.job-actions').appendChild(j.busy
+      ? confirmButton('Cancel', 'Click again to cancel', async () => { await jobApi(j.id, '/cancel'); await refresh(); })
+      : confirmButton('Delete', 'Click again to delete for good', async () => { await jobApi(j.id, '', 'DELETE'); await refresh(); }));
+    if (!j.busy && (j.status === 'error' || j.status === 'cancelled')) {
+      const again = document.createElement('button');
+      again.className = 'btn sm primary'; again.textContent = 'Retry';
+      again.onclick = async () => { again.disabled = true; try { await jobApi(j.id, '/retry'); await refresh(); } catch (e) { alert(e.message); again.disabled = false; } };
+      card.querySelector('.job-actions').prepend(again);
+    }
+    return card;
+  }));
+}
+
+// ---------------------------------------------------------------- job
+function showJob(id) {
+  clearInterval(poll);
+  view.replaceChildren($('#job-tpl').content.cloneNode(true));
+  const rendered = {};
+  const tick = async () => {
+    let job;
+    try { job = await api(`/api/jobs/${encodeURIComponent(id)}`); }
+    catch (e) { $('#j-msg').textContent = e.message; $('#j-msg').className = 'msg bad'; clearInterval(poll); return; }
+    paintJob(job, rendered);
+    if (!isBusy(job)) clearInterval(poll);
+  };
+  tick();
+  poll = setInterval(tick, 2000);
+}
+
+function paintJob(job, rendered) {
+  $('#j-title').textContent = job.title || 'Untitled';
+  const o = job.options, bits = [];
+  if (job.duration) bits.push(`${Math.round(job.duration / 60)} min source`);
+  if (o.min_len) bits.push(`${o.min_len}–${o.max_len}s clips`);
+  if (o.aspect && o.layout !== 'original') bits.push(o.aspect);
+  if (o.focus) bits.push(`focus: “${o.focus}”`);
+  if (job.selection_engine) bits.push(`picked by ${job.selection_engine}`);
+  $('#j-sub').textContent = bits.join(' · ');
+
+  const order = STAGES.map(s => s[0]);
+  const cur = job.stage === 'done' ? order.length : order.indexOf(job.stage);
+  const stages = job.source.type === 'url' ? STAGES : STAGES.slice(1);
+  $('#steps').innerHTML = stages.map(([k, l]) => {
+    const i = order.indexOf(k);
+    const cls = i < cur ? 'done' : (i === cur && job.status === 'running' ? 'active' : '');
+    return `<div class="step ${cls}">${l}</div>`;
+  }).join('');
+  const msg = $('#j-msg');
+  msg.textContent = job.status === 'done' && isBusy(job) ? 'Re-rendering a clip…' : job.message || '';
+  msg.className = 'msg' + (job.status === 'error' ? ' bad' : '');
+  const busy = isBusy(job), bar = $('#j-bar');
+  bar.hidden = !busy;
+  if (busy) {
+    let fraction = job.progress;
+    if (job.stage === 'render' && job.clips.length) {
+      const steps = { framing: 0.1, cutting: 0.35, captions: 0.75 };
+      fraction = job.clips.reduce((a, c) => a + (c.status === 'ready' || c.status === 'error' ? 1 : steps[c.stage] || 0), 0) / job.clips.length;
+    }
+    setBar(bar, fraction);
+    if (job.status === 'running' && job.started_at) msg.textContent += ` · running ${clock(Date.now() / 1000 - job.started_at)}`;
+  }
+  const actions = $('#j-actions'), state = `${job.status}:${busy}`;
+  if (actions.dataset.state !== state) {  // rebuilt only on change, so an armed button stays armed
+    actions.dataset.state = state;
+    actions.replaceChildren();
+    if (job.status === 'error' || job.status === 'cancelled') {
+      const b = document.createElement('button');
+      b.className = 'btn sm primary'; b.textContent = 'Retry';
+      b.onclick = async () => { b.disabled = true; try { await jobApi(job.id, '/retry'); showJob(job.id); } catch (e) { alert(e.message); b.disabled = false; } };
+      actions.appendChild(b);
+    }
+    actions.appendChild(busy
+      ? confirmButton(job.status === 'done' ? 'Cancel re-render' : 'Cancel job', 'Click again to cancel', async () => { await jobApi(job.id, '/cancel'); showJob(job.id); })
+      : confirmButton('Delete project', 'Click again to delete for good', async () => { await jobApi(job.id, '', 'DELETE'); location.hash = '#/'; }));
+  }
+
+  const box = $('#clips');
+  const seen = new Set();
+  for (const c of job.clips) {
+    seen.add(c.index);
+    const key = `${c.status}:${c.stage}:${c.version || 0}`;
+    if (rendered[c.index] === key) continue;
+    rendered[c.index] = key;
+    const el = box.querySelector(`[data-i="${c.index}"]`);
+    const fresh = clipCard(job, c);
+    el ? el.replaceWith(fresh) : box.appendChild(fresh);
+  }
+  [...box.children].forEach(el => { if (!seen.has(+el.dataset.i)) el.remove(); });
+}
+
+function aspectCss(job) {
+  if (job.options.layout === 'original') return '16/9';
+  return { '9:16': '9/16', '4:5': '4/5', '1:1': '1/1' }[job.options.aspect || '9:16'] || '9/16';
+}
+
+function clipCard(job, c) {
+  const el = document.createElement('article');
+  el.className = 'clip';
+  el.dataset.i = c.index;
+  const base = `/files/${encodeURIComponent(job.id)}/`;
+  const ready = c.status === 'ready';
+  const busy = c.status === 'queued' || c.status === 'rendering';
+  const segs = segsOf(c);
+  const v = c.version || 0;
+  const media = ready
+    ? `<video src="${base}${c.file}?v=${v}" poster="${base}${c.thumb}?v=${v}" controls preload="none" playsinline></video>`
+    : `<div class="placeholder">${c.status === 'error' ? 'Render failed: ' + esc(c.error) : c.status === 'rendering' ? `<span class="dot">${esc(CLIP_STAGE[c.stage] || 'Rendering…')}</span>` : c.status === 'cancelled' ? 'Cancelled' : 'Queued'}</div>`;
+  const sc = c.scores || {};
+  const bars = ['hook', 'flow', 'value', 'trend'].filter(k => sc[k] != null)
+    .map(k => `<div class="bar">${k}<b>${sc[k]}</b><div><i style="width:${sc[k]}%"></i></div></div>`).join('');
+  const fr = c.framing;
+  const frameNote = fr ? (fr.split ? 'split screen' : fr.speaker_cuts ? `${fr.speaker_cuts} speaker cuts` : fr.faces ? 'speaker framed' : 'framed on motion') : '';
+  const frame = c.frame || { mode: 'auto' };
+  const style = c.captions === false ? 'none' : (c.caption_style || job.options.caption_style || 'pop');
+  const tags = (c.hashtags || []).join(' ');
+
+  el.innerHTML = `
+    <div class="media" style="aspect-ratio:${aspectCss(job)}">
+      <span class="badge rank">#${c.index}</span>
+      ${c.score != null ? `<span class="badge score"><em>${c.score}</em>/100</span>` : ''}
+      ${segs.length > 1 ? `<span class="badge merged">${segs.length} parts joined</span>` : ''}
+      ${media}
+    </div>
+    <div class="body">
+      <h3>${esc(c.title)}</h3>
+      ${c.hook ? `<div class="hook">“${esc(c.hook)}”</div>` : ''}
+      <div class="why">${esc(c.reason)}</div>
+      ${bars ? `<div class="bars">${bars}</div>` : ''}
+      <div class="meta"><span>${lenOf(c).toFixed(0)}s</span>${segs.map((s, i) => `<span>${segs.length > 1 ? `P${i + 1} ` : ''}${fmt(s.start)}–${fmt(s.end)}</span>`).join('')}${frameNote ? `<span>${frameNote}</span>` : ''}${c.caption_error ? '<span>captions failed</span>' : ''}</div>
+      ${c.caption || tags ? `<div class="post"><div class="row">Post copy <button class="btn sm" data-act="copy" type="button">Copy</button></div>${esc(c.caption)}<div class="tags">${esc(tags)}</div></div>` : ''}
+      ${ready ? `<div class="downloads">
+        <a class="btn sm primary" href="${base}${c.file}?v=${v}" download>Download</a>
+        ${c.clean ? `<a class="btn sm" href="${base}${c.clean}?v=${v}" download>No captions</a>` : ''}
+        ${c.srt ? `<a class="btn sm" href="${base}${c.srt}?v=${v}" download>Captions .srt</a>` : ''}
+        ${c.words ? `<a class="btn sm" href="${base}${c.words}?v=${v}" download>Word timings</a>` : ''}
+      </div>` : ''}
+      <details class="edit"${busy ? '' : ''}>
+        <summary>Edit clip</summary>
+        <div class="parts"></div>
+        <button class="btn sm" data-act="add" type="button">+ Add part</button>
+        <div class="erow">Framing
+          <select data-k="frame">
+            <option value="auto">Auto (follow speaker)</option>
+            <option value="split">Split screen</option>
+            <option value="manual">Fixed position</option>
+            <option value="fit">Blur fit</option>
+          </select>
+        </div>
+        <div class="erow" data-k="xrow" style="display:none">Left <input type="range" min="0" max="1" step="0.01" value="${frame.x ?? 0.5}" data-k="x"> Right</div>
+        <div class="erow">Captions
+          <select data-k="style">
+            ${Object.entries(STYLE_NAMES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}
+            <option value="none">None</option>
+          </select>
+          <select data-k="pos" title="Caption position">
+            <option value="low">Low</option><option value="middle">Middle</option><option value="high">High</option>
+          </select>
+          <label class="toggle"><input type="checkbox" data-k="hook" ${c.hook_overlay ? 'checked' : ''}> Hook title</label>
+        </div>
+        <button class="btn sm primary" data-act="apply" type="button" ${busy ? 'disabled' : ''}>Apply changes</button>
+        <div class="hint">Caption-only changes are quick. Changing parts or framing re-cuts the clip.</div>
+      </details>
+    </div>`;
+
+  const partsBox = el.querySelector('.parts');
+  const addPart = (s, e) => {
+    const row = document.createElement('div');
+    row.className = 'part';
+    row.innerHTML = `<span>Part</span><input value="${fmt(s)}" data-k="s"><span>to</span><input value="${fmt(e)}" data-k="e"><button class="x" type="button" title="Remove part">×</button>`;
+    row.querySelector('.x').onclick = () => { if (partsBox.children.length > 1) row.remove(); };
+    partsBox.appendChild(row);
+  };
+  segs.forEach(s => addPart(s.start, s.end));
+  el.querySelector('[data-act=add]').onclick = () => { const last = segs[segs.length - 1]; addPart(last.end + 5, last.end + 25); };
+  const frameSel = el.querySelector('[data-k=frame]');
+  frameSel.value = frame.mode || 'auto';
+  const syncX = () => { el.querySelector('[data-k=xrow]').style.display = frameSel.value === 'manual' ? '' : 'none'; };
+  frameSel.onchange = syncX; syncX();
+  el.querySelector('[data-k=style]').value = style;
+  el.querySelector('[data-k=pos]').value = c.caption_pos || 'low';
+
+  const copyBtn = el.querySelector('[data-act=copy]');
+  if (copyBtn) copyBtn.onclick = async () => {
+    try { await navigator.clipboard.writeText(`${c.caption || ''}\n\n${tags}`.trim()); copyBtn.textContent = 'Copied'; }
+    catch { copyBtn.textContent = 'Copy failed'; }
+    setTimeout(() => copyBtn.textContent = 'Copy', 1500);
+  };
+
+  el.querySelector('[data-act=apply]').onclick = async ev => {
+    const parts = [...partsBox.children].map(r => ({ start: parseT(r.querySelector('[data-k=s]').value), end: parseT(r.querySelector('[data-k=e]').value) }));
+    if (parts.some(p => !(p.end > p.start))) { alert('Every part needs an end after its start.'); return; }
+    const mode = frameSel.value;
+    const st = el.querySelector('[data-k=style]').value;
+    const body = {
+      segments: parts,
+      frame: mode === 'manual'  // positions set over time are kept unless the slider is moved
+        ? (frame.keys && +el.querySelector('[data-k=x]').value === (frame.x ?? 0.5) ? frame : { mode, x: +el.querySelector('[data-k=x]').value })
+        : { mode },
+      captions: st !== 'none',
+      caption_style: st === 'none' ? (c.caption_style || 'pop') : st,
+      hook_overlay: el.querySelector('[data-k=hook]').checked,
+      caption_pos: el.querySelector('[data-k=pos]').value,
+    };
+    ev.target.disabled = true;
+    try {
+      await api(`/api/jobs/${encodeURIComponent(job.id)}/clips/${c.index}/edit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      showJob(job.id);
+    } catch (e) { alert(e.message); ev.target.disabled = false; }
+  };
+  return el;
+}
+
+function showKeys(k) {
+  const opts = [['auto', 'Automatic (first one that works)'],
+    ...k.providers.map(p => [p.id, p.label + ' key']), ...k.plans.map(p => [p.id, p.label])];
+  $('#k-picker').innerHTML = opts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
+  $('#k-picker').value = k.picker;
+  $('#k-providers').innerHTML = k.providers.map(p => `
+    <label for="k-${p.id}">${esc(p.label)} · ${esc(p.note)} <a href="${p.get}" target="_blank" rel="noopener noreferrer">Get a key ↗</a></label>
+    <input class="field" id="k-${p.id}" data-key="${p.id}" type="password" autocomplete="off" spellcheck="false"
+      placeholder="${p.set ? `Key ending ${esc(p.last4)}, ${esc(p.source)}` : 'Paste your key'}">
+    ${p.problem ? `<div class="err">${esc(p.problem)}</div>` : ''}`).join('');
+  $('#k-plans').innerHTML = k.plans.map(p => `<li>${esc(p.label)}: ${p.installed
+    ? `found on this PC. If it fails, run <code>${esc(p.signin)}</code> in a terminal and sign in.`
+    : `not installed. <a href="${p.get}" target="_blank" rel="noopener noreferrer">How to install ↗</a>`}</li>`).join('');
+  $('#k-models').innerHTML = k.providers.map(p => `
+    <label for="m-${p.id}">${esc(p.label)} model</label>
+    <input class="field" id="m-${p.id}" data-model="${p.id}" value="${esc(p.model)}" placeholder="${esc(p.default_model)}" spellcheck="false">`).join('');
+  $('#k-workspace').value = k.workspace;
+  $('#k-err').textContent = '';
+}
+$('#k-open').onclick = async () => {
+  try { showKeys(await api('/api/keys')); } catch (e) { $('#k-err').textContent = e.message; }
+  $('#keys').showModal();
+};
+$('#k-close').onclick = () => $('#keys').close();
+$('#k-form').onsubmit = async e => {
+  e.preventDefault();
+  const pick = attr => Object.fromEntries([...document.querySelectorAll(`#k-form [data-${attr}]`)].map(i => [i.dataset[attr], i.value]));
+  const body = { picker: $('#k-picker').value, keys: pick('key'), models: pick('model'), workspace: $('#k-workspace').value };
+  try {
+    showKeys(await api('/api/keys', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+    $('#keys').close();
+    health();
+  } catch (e) { $('#k-err').textContent = e.message; }
+};
+window.addEventListener('hashchange', route);
+health();
+route();
+</script>
+</body>
+</html>
