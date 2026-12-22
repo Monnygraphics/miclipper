@@ -24,7 +24,7 @@ KEYS = {
     "groq": dict(label="Groq", env="GROQ_API_KEY", model="openai/gpt-oss-120b",
                  url="https://api.groq.com/openai/v1", get="https://console.groq.com/keys",
                  note="Free tier, also makes transcription much faster"),
-    "anthropic": dict(label="Anthropic (Claude API)", env="ANTHROPIC_API_KEY", model="claude-sonnet-5-5",
+    "anthropic": dict(label="Anthropic (Claude API)", env="ANTHROPIC_API_KEY", model="claude-sonnet-5-6",
                       url="https://api.anthropic.com/v1", get="https://console.anthropic.com/settings/keys",
                       note="Paid per use"),
 }
@@ -161,6 +161,8 @@ def chat(provider, prompt, max_tokens=8000):
     if provider == "groq":
         body = {"model": model, "temperature": 0.4, "max_completion_tokens": max_tokens,
                 "reasoning_effort": "low", "messages": body["messages"]}
+    if provider == "anthropic" and model == info["model"]:  # older models may refuse the setting
+        body["output_config"] = {"effort": "low"}
     path = "/messages" if provider == "anthropic" else "/chat/completions"
     for attempt in range(4):
         cancel.check()
@@ -186,11 +188,12 @@ def ask_cli(name, prompt):
         raise RuntimeError(f"{CLIS[name]['label']} is not installed on this PC")
     # Drop a parent coding session's variables so the CLI uses its own sign-in.
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC_"))}
+    env["CLAUDE_CODE_EFFORT_LEVEL"] = "low"  # picking needs reading, not long thinking
     with tempfile.TemporaryDirectory() as tmp:  # an empty folder: the CLI has nothing to read or change
         answer = os.path.join(tmp, "answer.txt")
         if name == "claude-cli":
             cmd = [exe, "-p", "--model", "sonnet", "--output-format", "text",
-                   "--disallowedTools", "Bash,Edit,Write,Read,WebFetch,WebSearch"]
+                   "--tools", "", "--strict-mcp-config", "--setting-sources", ""]  # no tools or plugins: starts in seconds
         else:
             cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only",
                    "--output-last-message", answer, "-"]

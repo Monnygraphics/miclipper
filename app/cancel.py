@@ -8,6 +8,7 @@ import os
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 _local = threading.local()
@@ -39,6 +40,18 @@ def sleep(seconds):
     else:
         token.wait(seconds)
     check()
+
+
+def map_threads(fn, items, workers):
+    """Run fn over items in threads that share this thread's cancel token. Keeps the order."""
+    token = getattr(_local, "token", None)
+
+    def call(item):
+        with scope(token):
+            return fn(item)
+
+    with ThreadPoolExecutor(workers) as pool:
+        return list(pool.map(call, items))
 
 
 def _kill_tree(proc):

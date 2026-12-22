@@ -220,7 +220,7 @@ def create_job(  # plain def: copying a large upload must not freeze the other r
     file: UploadFile | None = File(None),
     upload_id: str = Form(""),
     filename: str = Form(""),
-    max_clips: int = Form(6),
+    max_clips: int = Form(20),
     min_len: int = Form(60),
     max_len: int = Form(150),
     layout: str = Form("smart"),
@@ -282,7 +282,7 @@ def create_job(  # plain def: copying a large upload must not freeze the other r
         "source": source,
         "source_file": os.path.basename(source.get("path", "")),
         "options": {
-            "max_clips": max(1, min(15, max_clips)),
+            "max_clips": max(1, min(30, max_clips)),
             "min_len": max(15, min_len),
             "max_len": min(300, max_len),
             "layout": layout,

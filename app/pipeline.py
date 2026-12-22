@@ -20,9 +20,14 @@ from . import cancel, llm, reframe
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 # Groq's free tier allows 8k tokens a minute (prompt + output), so long transcripts go in chunks.
 GROQ_MAX_OUT = 2500
-# Longest transcript sent in one request; providers not listed take it whole.
-CHUNK_CHARS = {"groq": 12000, "openrouter": 60000, "nvidia": 60000}
+# Longest transcript sent in one request; providers not listed use PICK_WINDOW_CHARS.
+CHUNK_CHARS = {"groq": 12000}
 GROQ_PIECE_SECS = 600
+GROQ_TRIES = 4
+PICK_WINDOW_CHARS = 60000  # transcript per picking call
+PICKS_PER_CALL = 8         # more than this in one reply gets sloppy
+PICK_THREADS = 3
+TOP_UP_ROUNDS = 2
 MASTER_PRESET = "fast"
 FINAL_PRESET = "medium"
 
@@ -235,7 +240,7 @@ def download_share(service, url, job_dir):
 
 
 def download_youtube(url, job_dir):
-    """Downloads up to 1080p mp4 with yt-dlp (YouTube and most other video sites). Returns (path, title)."""
+    """Downloads up to 4K mp4 with yt-dlp (YouTube and most other video sites). Returns (path, title)."""
     template = os.path.join(job_dir, "source.%(ext)s")
     title, last = ["Online video"], [0.0]
 
@@ -259,7 +264,9 @@ def download_youtube(url, job_dir):
     _run([
         "yt-dlp", "--no-playlist", "--newline", "--progress", "--encoding", "utf-8",
         "--progress-template", "download:PROG|%(info.vcodec)s|%(progress._percent_str)s",
-        "-f", "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b", "-S", "res:1080,br",
+        # up to 4K: a vertical crop keeps a third of the width, so 1080p sources end up soft.
+        # res: is the short side, so vertical videos are not cut down either.
+        "-f", "bv*+ba[ext=m4a]/bv*+ba/b", "-S", "res:2160,br",
         "--merge-output-format", "mp4",
         "--print", "after_move:TITLE|%(title)s",
         "-o", template, "--", url,  # after "--" a link can never be read as an option
@@ -293,28 +300,46 @@ def _groq_transcribe(audio_path, model, words=False):
     data = {"model": model, "response_format": "verbose_json"}
     if words:
         data["timestamp_granularities[]"] = ["word", "segment"]
-    for attempt in range(3):
-        with open(audio_path, "rb") as f:
-            resp = requests.post(
-                GROQ_URL,
-                headers={"Authorization": f"Bearer {llm.get('groq')}"},
-                files={"file": (os.path.basename(audio_path), f)},
-                data=data,
-                timeout=900,
-            )
+    why = ""
+    for attempt in range(GROQ_TRIES):
+        if attempt:
+            cancel.sleep(wait)
+        wait = 5 * (attempt + 1)
+        try:
+            with open(audio_path, "rb") as f:
+                resp = requests.post(
+                    GROQ_URL,
+                    headers={"Authorization": f"Bearer {llm.get('groq')}"},
+                    files={"file": (os.path.basename(audio_path), f)},
+                    data=data,
+                    timeout=(15, 90),  # a healthy answer takes seconds; a stalled one never comes
+                )
+        except requests.RequestException as e:
+            why = f"Groq did not answer: {e}"
+            continue
         if resp.status_code == 200:
             return resp.json()
-        if resp.status_code == 429 and attempt < 2:
-            cancel.sleep(float(resp.headers.get("retry-after", 0) or 0) or 20)
-            continue
-        raise RuntimeError(f"Groq error {resp.status_code}: {resp.text[:400]}")
+        why = f"Groq error {resp.status_code}: {resp.text[:400]}"
+        if resp.status_code == 429:
+            wait = float(resp.headers.get("retry-after", 0) or 0) or 20
+            if wait > 120:  # the hourly or daily allowance is used up, so waiting is pointless
+                break
+        elif resp.status_code < 500:
+            break
+    raise RuntimeError(why)
 
 
 def _local_whisper(audio_path, model_size, words=False):
+    import wave
+
+    import numpy as np
     from faster_whisper import WhisperModel
 
+    # Our own 16 kHz mono wav, read directly: faster-whisper's reader breaks with newer PyAV versions.
+    with wave.open(audio_path) as f:
+        audio = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
     model = WhisperModel(model_size, device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(audio_path, beam_size=5, vad_filter=True, word_timestamps=words)
+    segments, _ = model.transcribe(audio, beam_size=5, vad_filter=True, word_timestamps=words)
     segs, wl = [], []
     for s in segments:
         cancel.check()
@@ -375,22 +400,30 @@ def transcribe_full(video, job_dir):
 
 
 def transcribe_words(media, tmp_dir):
-    """Accurate word timings for a whole (short) rendered clip."""
+    """Accurate word timings for a whole (short) rendered clip. Groq first, this PC when Groq fails."""
     stem = os.path.join(tmp_dir, f"w_{int(time.time() * 1000)}")
+
+    def heard(suffix, listen, **kwargs):
+        audio = stem + suffix
+        _extract_audio(media, audio, **kwargs)
+        try:
+            return listen(audio)
+        finally:
+            os.remove(audio)
+
+    def locally():
+        return heard(".wav", lambda audio: _local_whisper(audio, "base", words=True))
+
     if groq_available():
-        audio = stem + ".mp3"
-        _extract_audio(media, audio, mp3=True)
         try:
-            data = _groq_transcribe(audio, "whisper-large-v3", words=True)
-        finally:
-            os.remove(audio)
+            data = heard(".mp3", lambda audio: _groq_transcribe(audio, "whisper-large-v3", words=True), mp3=True)
+        except RuntimeError as groq_error:
+            try:
+                data = locally()
+            except Exception:
+                raise groq_error
     else:
-        audio = stem + ".wav"
-        _extract_audio(media, audio)
-        try:
-            data = _local_whisper(audio, "base", words=True)
-        finally:
-            os.remove(audio)
+        data = locally()
     return [
         {"start": round(float(w["start"]), 3), "end": round(float(w["end"]), 3), "word": w["word"].strip()}
         for w in data.get("words", [])
@@ -402,7 +435,8 @@ def transcribe_words(media, tmp_dir):
 
 SELECT_PROMPT = """You are a senior short-form video editor (TikTok, Reels, YouTube Shorts).
 Below is a timestamped transcript of a long video titled "{title}" ({duration} long).
-Pick up to {max_clips} clips worth posting (fewer if fewer are genuinely strong).
+Pick {max_clips} clips worth posting. Return fewer only when the transcript does not hold that many
+complete ideas; mark weaker ones with an honest low score instead of leaving them out.
 {focus}
 CLIP RULES
 - Total length of each clip: {min_len}-{max_len} seconds. This is a hard requirement.
@@ -437,10 +471,27 @@ TRANSCRIPT:
 
 
 def _parse_picks(text):
-    start, end = text.find("["), text.rfind("]")
-    if start == -1 or end == -1:
+    """The picks in a model reply. A reply that was cut off keeps every pick that arrived whole."""
+    start = text.find("[")
+    if start == -1:
         raise RuntimeError(f"Model did not return a JSON array: {text[:300]}")
-    return json.loads(text[start:end + 1])
+    decoder, picks, pos = json.JSONDecoder(strict=False), [], start + 1
+    while (pos := text.find("{", pos)) != -1:
+        try:
+            item, pos = decoder.raw_decode(text, pos)
+        except ValueError:
+            break
+        picks.append(item)
+    if not picks:
+        raise RuntimeError(f"Model returned no readable picks: {text[start:start + 300]}")
+    return picks
+
+
+def _number(value):
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _overlaps(a, b):
@@ -483,9 +534,14 @@ def _fit_length(parts, segments, duration, min_len, max_len, taken):
     return parts
 
 
-def _clean_picks(picks, segments, duration, min_len, max_len):
-    """Snap to sentences, enforce clip length, drop overlaps and repeated hooks."""
-    clean, taken = [], []
+def _hook_words(clip):
+    return set(re.findall(r"[^\W\d_]+", str(clip.get("hook", "")).lower()))
+
+
+def _clean_picks(picks, segments, duration, min_len, max_len, kept=()):
+    """Snap to sentences, enforce clip length, drop overlaps and repeated hooks. Adds to `kept`."""
+    clean = list(kept)
+    taken = [part for c in clean for part in c["segments"]]
     for p in picks:
         raw_parts = p.get("parts") or ([{"start": p["start"], "end": p["end"]}] if "start" in p else [])
         parts = []
@@ -506,11 +562,11 @@ def _clean_picks(picks, segments, duration, min_len, max_len):
         total = sum(q["end"] - q["start"] for q in parts)
         if total < min_len * 0.75:
             continue
-        hook_words = set(re.findall(r"[a-z']+", str(p.get("hook", "")).lower()))
-        if hook_words and any(len(hook_words & c["_words"]) / len(hook_words | c["_words"]) > 0.5 for c in clean):
+        words = _hook_words(p)
+        if words and any(len(words & w) / len(words | w) > 0.5 for w in map(_hook_words, clean)):
             continue
         scores = p.get("scores") if isinstance(p.get("scores"), dict) else {}
-        clamp = lambda v: int(max(0, min(100, float(v or 0))))
+        clamp = lambda v: int(max(0, min(100, _number(v))))
         tags = p.get("hashtags") if isinstance(p.get("hashtags"), list) else []
         clean.append({
             "segments": parts,
@@ -521,11 +577,8 @@ def _clean_picks(picks, segments, duration, min_len, max_len):
             "scores": {k: clamp(scores.get(k, 0)) for k in ("hook", "flow", "value", "trend")},
             "caption": str(p.get("caption", "")).strip(),
             "hashtags": [("#" + str(t).lstrip("#")).replace(" ", "") for t in tags][:8],
-            "_words": hook_words,
         })
         taken += parts
-    for c in clean:
-        del c["_words"]
     return clean
 
 
@@ -533,62 +586,98 @@ def _transcript_lines(segments):
     return [f"[{s['start']:.0f}-{s['end']:.0f}] {s['text']}" for s in segments]
 
 
-def select_moments(segments, title, duration, opts):
-    max_clips, min_len, max_len = opts["max_clips"], opts["min_len"], opts["max_len"]
+def _windows(lines, max_chars, at_least=1):
+    """Split transcript lines into even, consecutive windows of at most about max_chars."""
+    total = sum(len(x) + 1 for x in lines)
+    count = min(len(lines), max(at_least, -(-total // max_chars)))
+    windows, used = [[] for _ in range(count)], 0
+    for line in lines:
+        windows[min(count - 1, used * count // total)].append(line)
+        used += len(line) + 1
+    return [w for w in windows if w]
+
+
+def _free_segments(segments, clips, min_len):
+    """Transcript still unused by any clip, in stretches long enough to hold another one."""
+    taken = [part for c in clips for part in c["segments"]]
+    free, run = [], []
+    for seg in segments + [None]:
+        if seg and not any(_overlaps(seg, t) for t in taken):
+            run.append(seg)
+            continue
+        if run and run[-1]["end"] - run[0]["start"] >= min_len:
+            free += run
+        run = []
+    return free
+
+
+def select_moments(segments, title, duration, opts, on_progress=lambda text: None):
+    """Read the transcript in windows, then top up from unused stretches until max_clips is reached."""
+    wanted, min_len, max_len = opts["max_clips"], opts["min_len"], opts["max_len"]
     focus = opts.get("focus", "").strip()
-    focus_line = f"\nUSER FOCUS: only pick moments about: {focus}\n" if focus else ""
-
-    def prompt_for(lines, n):
-        return SELECT_PROMPT.format(
-            title=title, duration=_fmt_dur(duration), max_clips=n, focus=focus_line,
-            min_len=min_len, max_len=max_len, transcript="\n".join(lines),
-        )
-
-    lines = _transcript_lines(segments)
     choice = llm.picker()
     names = [n for n in llm.ORDER if llm.ready(n)] if choice == "auto" else [choice]
     if not names:
         raise RuntimeError("Nothing can pick clips yet. Press 'Keys and plans' and add one.")
+    engines, errors = set(), []
 
-    def ask(name, prompt):
-        if name in llm.CLIS:
-            return llm.ask_cli(name, prompt)
-        return llm.chat(name, prompt, GROQ_MAX_OUT if name == "groq" else 8000)
+    def ask(name, lines, n, used_hooks):
+        extra = f"\nUSER FOCUS: only pick moments about: {focus}\n" if focus else ""
+        if used_hooks:
+            extra += "\nALREADY USED, do not repeat these ideas:\n" + "\n".join(f"- {h}" for h in used_hooks) + "\n"
+        prompt = SELECT_PROMPT.format(title=title, duration=_fmt_dur(duration), max_clips=n, focus=extra,
+                                      min_len=min_len, max_len=max_len, transcript="\n".join(lines))
+        for attempt in range(2):  # free models sometimes answer without usable JSON
+            try:
+                text = llm.ask_cli(name, prompt) if name in llm.CLIS else llm.chat(
+                    name, prompt, GROQ_MAX_OUT if name == "groq" else 16000 if name == "anthropic" else 8000)
+                return [x for x in _parse_picks(text) if isinstance(x, dict)]
+            except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:
+                if attempt:
+                    errors.append(f"{llm.label(name)}: {str(e)[:250]}")
+        return None
 
-    errors, raw, engine = [], [], ""
-    for name in names:
-        chunks, cur = [], []
-        limit = CHUNK_CHARS.get(name, 10 ** 9)
-        for line in lines:
-            if cur and sum(len(x) + 1 for x in cur) + len(line) > limit:
-                chunks.append(cur)
-                cur = []
-            cur.append(line)
-        if cur:
-            chunks.append(cur)
-        per_chunk = max_clips if len(chunks) == 1 else max(2, -(-max_clips * 2 // len(chunks)))
-        for i, chunk in enumerate(chunks):
-            if i and name == "groq":
-                cancel.sleep(20)  # stay under the per-minute token cap
-            # free models sometimes answer without usable JSON, so each part gets a second go
-            for attempt in range(2):
-                try:
-                    raw += _parse_picks(ask(name, prompt_for(chunk, per_chunk)))
-                    break
-                except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:
-                    if attempt:
-                        errors.append(f"{llm.label(name)}: {str(e)[:250]}")
-        if raw:
-            engine = name if name in llm.CLIS else f"{name} {llm.model_for(name)}"
+    def ask_all(segs, n, used_hooks):
+        lines = _transcript_lines(segs)
+        for name in list(names):
+            windows = _windows(lines, CHUNK_CHARS.get(name, PICK_WINDOW_CHARS), at_least=-(-n // PICKS_PER_CALL))
+            each = max(2, -(-n * 14 // (10 * len(windows))))  # ask for 40% spare: some overlap or run short
+            if name == "groq":
+                each = min(5, each)
+            # The first window shows whether this picker answers at all before the rest are sent.
+            replies = [ask(name, windows[0], each, used_hooks)]
+            if replies[0] is None and len(names) > 1:
+                names.remove(name)
+                continue
+            if name == "groq":
+                for window in windows[1:]:
+                    cancel.sleep(20)  # stay under the per-minute token cap
+                    replies.append(ask(name, window, each, used_hooks))
+            else:
+                replies += cancel.map_threads(lambda w: ask(name, w, each, used_hooks), windows[1:], PICK_THREADS)
+            picks = [p for r in replies if r for p in r]
+            if picks:
+                engines.add(name if name in llm.CLIS else f"{name} {llm.model_for(name)}")
+                return sorted(picks, key=lambda p: -_number(p.get("score")))
+        return []
+
+    clips, pool = [], segments
+    for round_no in range(1 + TOP_UP_ROUNDS):
+        missing = wanted - len(clips)
+        if missing <= 0 or not pool:
             break
-    if not raw:
-        raise RuntimeError("No clip picker worked. " + " | ".join(errors))
-    raw.sort(key=lambda p: -float(p.get("score", 0) or 0) if isinstance(p, dict) else 0)
-
-    picks = _clean_picks([x for x in raw if isinstance(x, dict)], segments, duration, min_len, max_len)[:max_clips]
-    if not picks:
-        raise RuntimeError("The model returned no usable clip picks")
-    return picks, engine
+        if round_no:
+            on_progress(f"{len(clips)} moments found, looking for {missing} more…")
+        before = len(clips)
+        clips = _clean_picks(ask_all(pool, missing, [c["hook"] for c in clips]),
+                             segments, duration, min_len, max_len, kept=clips)
+        if len(clips) == before:
+            break
+        pool = _free_segments(segments, clips, min_len)
+    if not clips:
+        raise RuntimeError("No usable clips were picked. " + " | ".join(errors[-2:]))
+    clips.sort(key=lambda c: -c["score"])
+    return clips[:wanted], " + ".join(sorted(engines))
 
 
 # ---------------------------------------------------------------- captions
@@ -765,6 +854,8 @@ def _piece_filter(p, src_w, src_h, out_w, out_h, inp, out, interlaced=False, fps
                 f"[{out}b]crop={cw2}:{ch2}:{l2}:{t2},scale={out_w}:{out_h - half_h}:flags=lanczos[{out}b2];"
                 f"[{out}a2][{out}b2]vstack,setsar=1[{out}]")
     cw, ch, left, top = reframe.crop_box(src_w, src_h, out_w / out_h, p["x"], p["y"], p.get("zoom", 1.0))
+    if p.get("path"):
+        left = reframe.pan_expression(p["path"], src_w, src_h, out_w / out_h, p["y"], p.get("zoom", 1.0))
     # a light sharpen offsets the softness of enlarging a vertical slice of a landscape frame
     return (f"{trim},crop={cw}:{ch}:{left}:{top},scale={out_w}:{out_h}:flags=lanczos,"
             f"unsharp=5:5:0.45:5:5:0.0,setsar=1[{out}]")
@@ -795,7 +886,7 @@ def render_master(video, clip, plans, opts, src_w, src_h, out_w, out_h, out_path
         audio_chain += ",highpass=f=70,afftdn=nf=-25,loudnorm=I=-14:TP=-1.5:LRA=11"
     chains.append(audio_chain + "[aout]")
     cmd += ["-filter_complex", ";".join(chains), "-map", "[vout]", "-map", "[aout]",
-            "-c:v", "libx264", "-preset", MASTER_PRESET, "-crf", "18", "-maxrate", "16M", "-bufsize", "32M", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", MASTER_PRESET, "-crf", "14", "-maxrate", "40M", "-bufsize", "80M", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out_path + ".part.mp4"]
     try:
         _run(cmd, timeout=3600)
@@ -813,7 +904,7 @@ def burn_captions(master, words, out_path, width, height, style, hook_title, cap
     write_ass(words, ass, width, height, style=style, hook_title=hook_title, captions=captions, position=position)
     try:
         _run(["ffmpeg", "-y", "-i", master, "-vf", f"subtitles=filename='{_filter_path(ass)}'",
-              "-c:v", "libx264", "-preset", FINAL_PRESET, "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-pix_fmt", "yuv420p",
+              "-c:v", "libx264", "-preset", FINAL_PRESET, "-crf", "18", "-maxrate", "20M", "-bufsize", "40M", "-pix_fmt", "yuv420p",
               "-c:a", "copy", "-movflags", "+faststart", out_path + ".part.mp4"], timeout=3600)
         os.replace(out_path + ".part.mp4", out_path)
     finally:
@@ -866,13 +957,15 @@ def render_one(job_dir, index, video=None, changes=None):
     try:
         src_w, src_h = probe_size(video)
         out_w, out_h = _output_size(opts, src_w, src_h)
-        if rebuild_master or not os.path.isfile(paths["clean"]):
+        new_master = rebuild_master or not os.path.isfile(paths["clean"])
+        if new_master:
             clip["stage"] = "framing"
             update_clip(job_dir, clip)
             plans, summary = plan_framing(video, clip, opts, src_w, src_h, out_w, out_h)
             clip.update(framing=summary, stage="cutting")
             update_clip(job_dir, clip)
             render_master(video, clip, plans, opts, src_w, src_h, out_w, out_h, paths["clean"])
+        if new_master or not os.path.isfile(paths["words"]):  # missing when an earlier try stopped here
             clip["stage"] = "captions"
             update_clip(job_dir, clip)
             words = transcribe_words(paths["clean"], job_dir)
@@ -939,7 +1032,8 @@ def run_job(job_dir):
 
         update_job(job_dir, stage="select", progress=None, transcript_engine=engine,
                    message="Reading the transcript and picking moments…")
-        picks, sel_engine = select_moments(segments, title, duration, opts)
+        picks, sel_engine = select_moments(segments, title, duration, opts,
+                                           on_progress=lambda text: update_job(job_dir, message=text))
         clips = []
         for i, p in enumerate(picks, 1):
             p.update({"index": i, "file": f"clips/clip_{i:02d}_{slugify(p['title'])}.mp4", "status": "queued",
@@ -948,9 +1042,19 @@ def run_job(job_dir):
         update_job(job_dir, stage="render", progress=None, clips=clips, selection_engine=sel_engine,
                    message=f"Framing and rendering {len(clips)} clips…")
 
-        for c in clips:
+        for n, c in enumerate(clips, 1):
+            update_job(job_dir, message=f"Rendering clip {n} of {len(clips)}…", progress=round((n - 1) / len(clips), 3))
             render_one(job_dir, c["index"], video=video)
 
-        update_job(job_dir, status="done", stage="done", progress=None, message=f"{len(clips)} clips ready")
+        ready = sum(c["status"] == "ready" for c in load_job(job_dir)["clips"])
+        if not ready:
+            raise RuntimeError("Every clip failed to render. Open a clip to see why.")
+        message = f"{ready} clips ready"
+        if ready < len(clips):
+            message += f", {len(clips) - ready} failed"
+        if len(clips) < opts["max_clips"]:
+            message += (f". You asked for {opts['max_clips']}; that is all this video holds at "
+                        f"{opts['min_len']}–{opts['max_len']}s. Shorter clips give more.")
+        update_job(job_dir, status="done", stage="done", progress=None, message=message)
     except Exception as e:
         update_job(job_dir, status="error", message=str(e))

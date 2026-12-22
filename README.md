@@ -2,7 +2,7 @@
 
 Turn a long video into short, captioned clips on your own computer.
 
-Paste a YouTube, Google Drive or Dropbox link, or drop a file. MiClipper transcribes it, picks the moments worth posting, frames whoever is speaking and captions every word. It is free and open source.
+Paste a YouTube, Google Drive or Dropbox link, or drop a file. MiClipper transcribes it, picks the moments worth posting, frames whoever is speaking and captions every word. Ask for 15, 20, 25 or 30 clips from one video. It is free and open source.
 
 ## Install on Windows
 
