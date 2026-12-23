@@ -34,6 +34,7 @@ SWITCH_COST = 3.0   # how much evidence a cut to the other person needs
 GLIDE = 0.7         # seconds the crop takes to follow
 
 _cascades = None
+_eye_cascades = None
 
 
 def _load_cascades():
@@ -143,6 +144,36 @@ def _people_in_shot(dets, frame_w):
         p["box"] = tuple(int(np.median([b[i] for b in p["hits"].values()])) for i in range(4))
         p["cx"] = (p["box"][0] + p["box"][2] / 2) / frame_w
     return people
+
+
+def _load_eye_cascades():
+    global _eye_cascades
+    if _eye_cascades is None:
+        import cv2
+
+        _eye_cascades = [cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, name))
+                         for name in ("haarcascade_eye.xml", "haarcascade_eye_tree_eyeglasses.xml")]
+    return _eye_cascades
+
+
+def _eyes_seen(person, shot):
+    """Share of this person's sightings where an eye shows in the upper face."""
+    import cv2
+
+    seen = 0
+    for i, (x, y, bw, bh) in person["hits"].items():
+        upper = cv2.resize(shot[i][y:y + max(1, int(bh * 0.6)), x:x + bw], (160, 96))
+        seen += any(len(c.detectMultiScale(upper, 1.1, 3, minSize=(22, 22))) for c in _load_eye_cascades())
+    return seen / len(person["hits"])
+
+
+def _drop_false_faces(people, shot):
+    """A lamp or a wall can pass for a face. Beside someone whose eyes clearly show, a "face" that never shows one goes.
+    With nobody clear to compare against (all in profile, sunglasses) everyone stays."""
+    if len(people) < 2:
+        return people
+    eyes = [_eyes_seen(p, shot) for p in people]
+    return [p for p, e in zip(people, eyes) if e > 0] if max(eyes) >= 0.5 else people
 
 
 def _reachable(a, b, frame_w):
@@ -309,7 +340,7 @@ def analyze(video, start, duration, src_w, src_h, out_aspect, two_people="switch
         dets = {}
         for i in range(0, len(shot), DETECT_EVERY):
             dets[i] = _detect_faces(cv2.equalizeHist(shot[i]))
-        people = _people_in_shot(dets, AN_WIDTH)
+        people = _drop_false_faces(_people_in_shot(dets, AN_WIDTH), shot)
         faces_found += len(people)
 
         def piece(a, b, p, zoom=None):
